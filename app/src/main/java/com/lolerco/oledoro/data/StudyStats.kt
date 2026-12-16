@@ -2,6 +2,7 @@ package com.lolerco.oledoro.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.lolerco.oledoro.domain.TimerPhase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,14 +18,14 @@ data class DailyStudyStats(
 
 class AndroidStudyStatsRepository(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    
+
     private val _updateTrigger = MutableStateFlow(0L)
     val updateTrigger: StateFlow<Long> = _updateTrigger.asStateFlow()
 
     private var hasUnsavedChanges = false
-    private var lastFlushTimeMs: Long = System.currentTimeMillis()
     private val inMemoryFocus = mutableMapOf<String, Long>()
     private val inMemoryBreak = mutableMapOf<String, Long>()
+    private val logStore: SessionLogStore
 
     init {
         for ((key, value) in prefs.all) {
@@ -38,6 +39,8 @@ class AndroidStudyStatsRepository(context: Context) {
                 }
             }
         }
+        val loadedLogs = SessionLogSerializer.deserialize(prefs.getString(KEY_SESSION_LOGS, null))
+        logStore = SessionLogStore(initialLogs = loadedLogs)
     }
 
     @Synchronized
@@ -50,29 +53,133 @@ class AndroidStudyStatsRepository(context: Context) {
         for ((date, brk) in inMemoryBreak) {
             editor.putLong("${date}_break", brk)
         }
+        editor.putString(KEY_SESSION_LOGS, SessionLogSerializer.serialize(logStore.getLogs()))
         editor.apply()
         hasUnsavedChanges = false
-        lastFlushTimeMs = System.currentTimeMillis()
     }
 
     @Synchronized
     fun recordTime(focusDeltaMs: Long, breakDeltaMs: Long, date: String = LocalDate.now().toString()) {
         if (focusDeltaMs <= 0L && breakDeltaMs <= 0L) return
-        
+
         val currentFocus = inMemoryFocus[date] ?: prefs.getLong("${date}_focus", 0L)
         val currentBreak = inMemoryBreak[date] ?: prefs.getLong("${date}_break", 0L)
-        
+
         inMemoryFocus[date] = currentFocus + focusDeltaMs
         inMemoryBreak[date] = currentBreak + breakDeltaMs
         hasUnsavedChanges = true
         _updateTrigger.value++
+    }
 
-        // Flush to SharedPreferences at most once every 5 minutes during active sessions
-        val now = System.currentTimeMillis()
-        if (now - lastFlushTimeMs >= 5 * 60 * 1000L) {
+    @Synchronized
+    fun recordPhaseTick(phase: TimerPhase, deltaMs: Long, nowMs: Long = System.currentTimeMillis(), date: String = LocalDate.now().toString()) {
+        if (deltaMs <= 0L) return
+        when (phase) {
+            TimerPhase.FOCUS -> recordTime(focusDeltaMs = deltaMs, breakDeltaMs = 0L, date = date)
+            TimerPhase.SHORT_BREAK, TimerPhase.LONG_BREAK -> recordTime(focusDeltaMs = 0L, breakDeltaMs = deltaMs, date = date)
+        }
+        logStore.onSessionTick(phase = phase, deltaMs = deltaMs, nowMs = nowMs, date = date)
+        hasUnsavedChanges = true
+        _updateTrigger.value++
+    }
+
+    @Synchronized
+    fun onSessionStarted(phase: TimerPhase, isResume: Boolean, nowMs: Long = System.currentTimeMillis(), date: String = LocalDate.now().toString()) {
+        val finalizedPrevious = logStore.onSessionStarted(phase = phase, isResume = isResume, nowMs = nowMs, date = date)
+        hasUnsavedChanges = true
+        if (finalizedPrevious) {
             flush()
         }
+        _updateTrigger.value++
     }
+
+    @Synchronized
+    fun onSessionPaused(nowMs: Long = System.currentTimeMillis()) {
+        logStore.onSessionPaused(nowMs = nowMs)
+        hasUnsavedChanges = true
+        _updateTrigger.value++
+    }
+
+    @Synchronized
+    fun onPhaseCompleted() {
+        hasUnsavedChanges = true
+        flush()
+        _updateTrigger.value++
+    }
+
+    @Synchronized
+    fun onSessionSkipped(
+        previousPhase: TimerPhase,
+        nextPhase: TimerPhase,
+        autoStart: Boolean,
+        wasCompleted: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+        date: String = LocalDate.now().toString()
+    ) {
+        val shouldFlush = logStore.onSessionSkipped(
+            previousPhase = previousPhase,
+            nextPhase = nextPhase,
+            autoStart = autoStart,
+            wasCompleted = wasCompleted,
+            nowMs = nowMs,
+            date = date
+        )
+        hasUnsavedChanges = true
+        if (shouldFlush) {
+            flush()
+        }
+        _updateTrigger.value++
+    }
+
+    @Synchronized
+    fun onSessionReset(nowMs: Long = System.currentTimeMillis()) {
+        val shouldFlush = logStore.onSessionReset(nowMs = nowMs)
+        hasUnsavedChanges = true
+        if (shouldFlush) {
+            flush()
+        }
+        _updateTrigger.value++
+    }
+
+    @Synchronized
+    fun editLogDuration(logId: String, newDurationMs: Long, nowMs: Long = System.currentTimeMillis()): Pair<SessionLogEditDelta, Boolean>? {
+        val delta = logStore.updateLogDuration(logId = logId, newDurationMs = newDurationMs, nowMs = nowMs) ?: return null
+        applyDailyStatDelta(delta.date, delta.phase, delta.deltaMs)
+        hasUnsavedChanges = true
+        flush()
+        _updateTrigger.value++
+        return Pair(delta, logStore.isFromCurrentRun(logId))
+    }
+
+    @Synchronized
+    fun deleteLog(logId: String): Pair<SessionLogEditDelta, Boolean>? {
+        val isCurrentRun = logStore.isFromCurrentRun(logId)
+        val delta = logStore.deleteLog(logId = logId) ?: return null
+        applyDailyStatDelta(delta.date, delta.phase, delta.deltaMs)
+        hasUnsavedChanges = true
+        flush()
+        _updateTrigger.value++
+        return Pair(delta, isCurrentRun)
+    }
+
+    private fun applyDailyStatDelta(date: String, phase: TimerPhase, deltaMs: Long) {
+        when (phase) {
+            TimerPhase.FOCUS -> {
+                val current = inMemoryFocus[date] ?: prefs.getLong("${date}_focus", 0L)
+                inMemoryFocus[date] = (current + deltaMs).coerceAtLeast(0L)
+            }
+            TimerPhase.SHORT_BREAK, TimerPhase.LONG_BREAK -> {
+                val current = inMemoryBreak[date] ?: prefs.getLong("${date}_break", 0L)
+                inMemoryBreak[date] = (current + deltaMs).coerceAtLeast(0L)
+            }
+        }
+    }
+
+    @Synchronized
+    fun getSessionLogs(): List<SessionLog> = logStore.getLogs()
+
+    @Synchronized
+    fun getHighlightedLogId(): String? = logStore.getHighlightedLogId()
 
     @Synchronized
     fun getDailyStats(date: String): DailyStudyStats {
@@ -107,19 +214,22 @@ class AndroidStudyStatsRepository(context: Context) {
 
     @Synchronized
     fun getTotalStats(): Pair<Long, Long> {
+        val dates = (prefs.all.keys
+            .filter { it.endsWith("_focus") || it.endsWith("_break") }
+            .map { it.substringBeforeLast("_") } + inMemoryFocus.keys + inMemoryBreak.keys)
+            .distinct()
         var totalFocus = 0L
         var totalBreak = 0L
-        for (key in prefs.all.keys) {
-            if (key.endsWith("_focus")) {
-                totalFocus += (prefs.all[key] as? Long) ?: 0L
-            } else if (key.endsWith("_break")) {
-                totalBreak += (prefs.all[key] as? Long) ?: 0L
-            }
+        for (date in dates) {
+            val stat = getDailyStats(date)
+            totalFocus += stat.focusTimeMs
+            totalBreak += stat.breakTimeMs
         }
         return Pair(totalFocus, totalBreak)
     }
 
     companion object {
         private const val PREFS_NAME = "oledoro_study_stats"
+        private const val KEY_SESSION_LOGS = "session_logs"
     }
 }

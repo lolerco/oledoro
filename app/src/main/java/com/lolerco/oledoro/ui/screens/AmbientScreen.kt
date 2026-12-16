@@ -7,7 +7,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,8 +29,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -51,7 +55,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lolerco.oledoro.R
+import com.lolerco.oledoro.data.DailyStudyStats
 import com.lolerco.oledoro.data.GruvboxColor
+import com.lolerco.oledoro.data.SessionLog
+import com.lolerco.oledoro.ui.components.SessionLogSheet
 import com.lolerco.oledoro.domain.TimerPhase
 import com.lolerco.oledoro.domain.TimerState
 import com.lolerco.oledoro.domain.TimerStatus
@@ -83,6 +90,12 @@ fun AmbientScreen(
     longBreakMinutes: Int = 15,
     longBreakInterval: Int = 4,
     autoBrightenOnFinish: Boolean = true,
+    statsUpdateTrigger: Long = 0L,
+    dailyStatsProvider: () -> List<DailyStudyStats> = { emptyList() },
+    sessionLogsProvider: () -> List<SessionLog> = { emptyList() },
+    highlightedLogIdProvider: () -> String? = { null },
+    onEditSessionLog: (String, Long) -> Unit = { _, _ -> },
+    onDeleteSessionLog: (String) -> Unit = {},
     hasNotificationPermission: Boolean = true,
     onRequestNotificationPermission: () -> Unit = {},
     onToggleDimming: () -> Unit,
@@ -103,16 +116,16 @@ fun AmbientScreen(
     modifier: Modifier = Modifier,
     enableBurnInShift: Boolean = true
 ) {
-    // Settings and Study Stats visibility states
+    // Settings, Study Stats, and Session Log visibility states
     val context = LocalContext.current
     var settingsDialogVisible by remember { mutableStateOf(false) }
     var statsSheetVisible by remember { mutableStateOf(false) }
-    val statsRepo = remember(context) { com.lolerco.oledoro.data.AndroidStudyStatsRepository(context) }
+    var logSheetVisible by remember { mutableStateOf(false) }
 
     // Window management: dynamic screenBrightness based on lightbulb toggle and slider.
-    // Lights up automatically when the stats screen is opened, and resumes previous dimness when closed.
+    // Lights up automatically when the stats or log drawer is opened, and resumes previous dimness when closed.
     AmbientModeEffect(
-        dimmingEnabled = isDimmingActive && !statsSheetVisible,
+        dimmingEnabled = isDimmingActive && !statsSheetVisible && !logSheetVisible,
         dimPercentage = dimPercentage
     )
 
@@ -132,48 +145,76 @@ fun AmbientScreen(
             .fillMaxSize()
             .background(OledBlack)
     ) {
-        // Top Action Bar (Lightbulb toggle, Brand Title & Gear Settings)
-        Row(
+        // Top Action Bar (Lightbulb + Session Logs below it, Brand Title & Gear Settings)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 20.dp, vertical = 24.dp)
         ) {
-            // Lightbulb button: toggles total dimming (reversed logic: bright = illuminated, dim = unlit)
-            IconButton(
-                onClick = {
-                    HapticHelper.performClick(context)
-                    onToggleDimming()
-                }
+            Column(
+                modifier = Modifier.align(Alignment.TopStart),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (!isDimmingActive) {
+                // Lightbulb button: toggles total dimming (reversed logic: bright = illuminated, dim = unlit)
+                IconButton(
+                    onClick = {
+                        HapticHelper.performClick(context)
+                        onToggleDimming()
+                    }
+                ) {
+                    if (!isDimmingActive) {
+                        Icon(
+                            imageVector = Icons.Filled.Lightbulb,
+                            contentDescription = "Bright Screen (Illuminated)",
+                            tint = themeColor.color,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Lightbulb,
+                            contentDescription = "Dim Screen (Unlit)",
+                            tint = AmbientDimGray,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // Log History button below the lightbulb
+                IconButton(
+                    onClick = {
+                        HapticHelper.performClick(context)
+                        logSheetVisible = true
+                    }
+                ) {
                     Icon(
-                        imageVector = Icons.Filled.Lightbulb,
-                        contentDescription = "Bright Screen (Illuminated)",
-                        tint = themeColor.color,
-                        modifier = Modifier.size(28.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Outlined.Lightbulb,
-                        contentDescription = "Dim Screen (Unlit)",
-                        tint = AmbientDimGray,
-                        modifier = Modifier.size(28.dp)
+                        imageVector = Icons.Default.History,
+                        contentDescription = "Session Logs",
+                        tint = AmbientCoolGray,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
 
-            Text(
-                text = "oledoro",
-                color = AmbientCoolGray,
-                fontFamily = JetBrainsMono,
-                fontSize = 11.sp,
-                letterSpacing = 1.sp
-            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .height(48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "oledoro",
+                    color = AmbientCoolGray,
+                    fontFamily = JetBrainsMono,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.sp
+                )
+            }
 
             // Gear button: opens SettingsDialog
             IconButton(
+                modifier = Modifier.align(Alignment.TopEnd),
                 onClick = {
                     HapticHelper.performClick(context)
                     settingsDialogVisible = true
@@ -250,30 +291,6 @@ fun AmbientScreen(
             )
         }
 
-        // Bottom gesture area to catch upward slide from the bottom of the screen
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(100.dp)
-                .pointerInput(Unit) {
-                    var accumulatedDragY = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { accumulatedDragY = 0f },
-                        onDragEnd = { accumulatedDragY = 0f },
-                        onDragCancel = { accumulatedDragY = 0f },
-                        onVerticalDrag = { change, dragAmount ->
-                            accumulatedDragY += dragAmount
-                            if (accumulatedDragY < -20f && !statsSheetVisible) {
-                                change.consume()
-                                HapticHelper.performClick(context)
-                                statsSheetVisible = true
-                            }
-                        }
-                    )
-                }
-        )
-
         // Bottom container for notification banner and stats box
         Column(
             modifier = Modifier
@@ -318,41 +335,44 @@ fun AmbientScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Total time counters at bottom inside an ascii-like box
-            Box(
+            // Total time counters at bottom inside an ascii-like box.
+            // Only the upper handle/title region responds to upward swipe so Android's
+            // bottom-edge home navigation gesture never accidentally triggers the stats sheet.
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .pointerInput(Unit) {
-                        var accumulatedDragY = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { accumulatedDragY = 0f },
-                            onDragEnd = { accumulatedDragY = 0f },
-                            onDragCancel = { accumulatedDragY = 0f },
-                            onVerticalDrag = { change, dragAmount ->
-                                accumulatedDragY += dragAmount
-                                if (accumulatedDragY < -20f && !statsSheetVisible) {
-                                    change.consume()
-                                    HapticHelper.performClick(context)
-                                    statsSheetVisible = true
-                                }
-                            }
-                        )
-                    }
+                    .border(1.dp, AmbientDimGray, RoundedCornerShape(4.dp))
+                    .background(Color(0xFF0C0C0C), RoundedCornerShape(4.dp))
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .border(1.dp, AmbientDimGray, RoundedCornerShape(4.dp))
-                        .background(Color(0xFF0C0C0C), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .pointerInput(Unit) {
+                            var accumulatedDragY = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { accumulatedDragY = 0f },
+                                onDragEnd = { accumulatedDragY = 0f },
+                                onDragCancel = { accumulatedDragY = 0f },
+                                onVerticalDrag = { change, dragAmount ->
+                                    accumulatedDragY += dragAmount
+                                    if (accumulatedDragY < -18f && !statsSheetVisible) {
+                                        change.consume()
+                                        HapticHelper.performClick(context)
+                                        statsSheetVisible = true
+                                    }
+                                }
+                            )
+                        }
+                        .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 6.dp)
                 ) {
                     // Subtle slide-up affordance
                     Box(
                         modifier = Modifier
-                            .width(20.dp)
+                            .width(24.dp)
                             .height(2.dp)
-                            .background(AmbientDimGray.copy(alpha = 0.6f), RoundedCornerShape(1.dp))
+                            .background(AmbientDimGray.copy(alpha = 0.7f), RoundedCornerShape(1.dp))
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(5.dp))
                     Text(
                         text = "[ your stats ]",
                         color = themeColor.color,
@@ -361,7 +381,11 @@ fun AmbientScreen(
                         fontSize = 10.sp,
                         letterSpacing = 1.sp
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
+                ) {
                     Text(
                         text = "total focus time: ${formatTime(state.totalFocusTimeMs)}",
                         color = AmbientCoolGray,
@@ -454,12 +478,78 @@ fun AmbientScreen(
                     .fillMaxHeight(0.85f)
                     .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
             ) {
+                val dailyStats = remember(statsUpdateTrigger) { dailyStatsProvider() }
                 StudyStatsSheet(
-                    dailyStats = statsRepo.getAllTrackedDays(),
+                    dailyStats = dailyStats,
                     focusColor = themeColor.color,
                     breakColor = breakColor.color,
                     accentColor = themeColor.color,
                     onDismiss = { statsSheetVisible = false }
+                )
+            }
+        }
+
+        // Back handler to dismiss log history drawer
+        BackHandler(enabled = logSheetVisible) {
+            logSheetVisible = false
+        }
+
+        // Scrim backdrop behind left log drawer
+        AnimatedVisibility(
+            visible = logSheetVisible,
+            enter = fadeIn(animationSpec = tween(durationMillis = 200)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 200))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        logSheetVisible = false
+                    }
+            )
+        }
+
+        // Session Log History Drawer sliding in from the left
+        AnimatedVisibility(
+            visible = logSheetVisible,
+            modifier = Modifier.align(Alignment.CenterStart),
+            enter = slideInHorizontally(
+                initialOffsetX = { fullWidth -> -fullWidth },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ),
+            exit = slideOutHorizontally(
+                targetOffsetX = { fullWidth -> -fullWidth },
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .widthIn(max = 360.dp)
+                    .fillMaxHeight()
+                    .padding(start = 12.dp, top = 20.dp, bottom = 20.dp, end = 12.dp)
+            ) {
+                val logs = remember(statsUpdateTrigger) { sessionLogsProvider() }
+                val highlightedLogId = remember(statsUpdateTrigger) { highlightedLogIdProvider() }
+                SessionLogSheet(
+                    logs = logs,
+                    highlightedLogId = highlightedLogId,
+                    focusColor = themeColor.color,
+                    breakColor = breakColor.color,
+                    accentColor = themeColor.color,
+                    onEditLog = onEditSessionLog,
+                    onDeleteLog = onDeleteSessionLog,
+                    onDismiss = { logSheetVisible = false }
                 )
             }
         }

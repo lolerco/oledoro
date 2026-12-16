@@ -19,7 +19,13 @@ class TimerEngine(
     var totalRounds: Int = DEFAULT_TOTAL_ROUNDS,
     private val coroutineScope: CoroutineScope? = null,
     initialState: TimerState? = null,
-    var onTimeAccumulated: ((focusDeltaMs: Long, breakDeltaMs: Long) -> Unit)? = null
+    var onTimeAccumulated: ((focusDeltaMs: Long, breakDeltaMs: Long) -> Unit)? = null,
+    var onPhaseTimeAccumulated: ((phase: TimerPhase, deltaMs: Long) -> Unit)? = null,
+    var onSessionStarted: ((phase: TimerPhase, isResume: Boolean) -> Unit)? = null,
+    var onSessionPaused: ((phase: TimerPhase) -> Unit)? = null,
+    var onSessionSkipped: ((previousPhase: TimerPhase, nextPhase: TimerPhase, autoStart: Boolean, wasCompleted: Boolean) -> Unit)? = null,
+    var onSessionReset: ((phase: TimerPhase) -> Unit)? = null,
+    var onPhaseCompleted: ((phase: TimerPhase) -> Unit)? = null
 ) {
     companion object {
         const val DEFAULT_FOCUS_DURATION_MS = 25 * 60 * 1000L
@@ -94,9 +100,11 @@ class TimerEngine(
             }
             return
         }
+        val isResume = current.status == TimerStatus.PAUSED
         val newStatus = if (current.remainingMs <= 0L) TimerStatus.OVERTIME else TimerStatus.RUNNING
         _state.value = current.copy(status = newStatus)
         lastTickTime = System.currentTimeMillis()
+        onSessionStarted?.invoke(current.phase, isResume)
 
         activeScope?.let { scope ->
             ensureTickerRunning(scope)
@@ -122,10 +130,12 @@ class TimerEngine(
         val current = _state.value
         if (current.status == TimerStatus.RUNNING || current.status == TimerStatus.OVERTIME) {
             syncTime()
-            _state.value = _state.value.copy(status = TimerStatus.PAUSED)
+            val updated = _state.value.copy(status = TimerStatus.PAUSED)
+            _state.value = updated
             lastTickTime = 0L
             tickerJob?.cancel()
             tickerJob = null
+            onSessionPaused?.invoke(updated.phase)
         }
     }
 
@@ -135,10 +145,14 @@ class TimerEngine(
         tickerJob?.cancel()
         tickerJob = null
         val current = _state.value
+        val hadActivity = current.status != TimerStatus.IDLE || current.remainingMs != current.targetDurationMs
         _state.value = current.copy(
             status = TimerStatus.IDLE,
             remainingMs = current.targetDurationMs
         )
+        if (hadActivity) {
+            onSessionReset?.invoke(current.phase)
+        }
     }
 
     @Synchronized
@@ -231,6 +245,10 @@ class TimerEngine(
             }
         }
 
+        val newPhase = _state.value.phase
+        val wasCompleted = current.isOvertime || current.remainingMs <= 0L
+        onSessionSkipped?.invoke(current.phase, newPhase, autoStart, wasCompleted)
+
         if (autoStart) {
             lastTickTime = System.currentTimeMillis()
             activeScope?.let { scope ->
@@ -299,6 +317,7 @@ class TimerEngine(
                 onTimeAccumulated?.invoke(0L, deltaMs)
             }
         }
+        onPhaseTimeAccumulated?.invoke(current.phase, deltaMs)
 
         _state.value = current.copy(
             remainingMs = newRemainingMs,
@@ -308,8 +327,22 @@ class TimerEngine(
         )
 
         if (reachedZeroOrOvertime) {
+            onPhaseCompleted?.invoke(current.phase)
             _events.tryEmit(TimerEvent.PhaseCompleted(current.phase))
         }
+    }
+
+    @Synchronized
+    fun adjustSessionTotals(phase: TimerPhase, deltaMs: Long) {
+        if (deltaMs == 0L) return
+        when (phase) {
+            TimerPhase.FOCUS -> _totalFocusTimeMs = (_totalFocusTimeMs + deltaMs).coerceAtLeast(0L)
+            TimerPhase.SHORT_BREAK, TimerPhase.LONG_BREAK -> _totalBreakTimeMs = (_totalBreakTimeMs + deltaMs).coerceAtLeast(0L)
+        }
+        _state.value = _state.value.copy(
+            totalFocusTimeMs = _totalFocusTimeMs,
+            totalBreakTimeMs = _totalBreakTimeMs
+        )
     }
 
     fun startTicker(coroutineScope: CoroutineScope, tickIntervalMs: Long = 1000L): Job {

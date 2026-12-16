@@ -9,6 +9,15 @@ data class ChangelogEntry(
 object ChangelogProvider {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "1.8.0",
+            date = "2026-12-16",
+            highlights = listOf(
+                "Scrollable left session log drawer below lightbulb with editable durations",
+                "Live active/paused/last session log highlighting and disk-safe deferred writes",
+                "Upper-handle-only swipe protection on [ your stats ] to avoid Android home gesture triggers"
+            )
+        ),
+        ChangelogEntry(
             version = "1.7.0",
             date = "2026-10-30",
             highlights = listOf(

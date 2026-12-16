@@ -47,8 +47,23 @@ object TimerEngineHolder {
             shortBreakDurationMs = sm.shortBreakMinutes.value.coerceIn(1, 30) * 60 * 1000L,
             longBreakDurationMs = sm.longBreakMinutes.value.coerceIn(1, 60) * 60 * 1000L,
             totalRounds = sm.longBreakInterval.value.coerceIn(1, 10),
-            onTimeAccumulated = { focusDelta, breakDelta ->
-                statsRepo.recordTime(focusDelta, breakDelta)
+            onPhaseTimeAccumulated = { phase, deltaMs ->
+                statsRepo.recordPhaseTick(phase, deltaMs)
+            },
+            onSessionStarted = { phase, isResume ->
+                statsRepo.onSessionStarted(phase, isResume)
+            },
+            onSessionPaused = {
+                statsRepo.onSessionPaused()
+            },
+            onSessionSkipped = { previousPhase, nextPhase, autoStart, wasCompleted ->
+                statsRepo.onSessionSkipped(previousPhase, nextPhase, autoStart, wasCompleted)
+            },
+            onSessionReset = {
+                statsRepo.onSessionReset()
+            },
+            onPhaseCompleted = {
+                statsRepo.onPhaseCompleted()
             }
         )
     }
@@ -72,6 +87,8 @@ class MainViewModel : ViewModel() {
     val longBreakMinutes: StateFlow<Int> = settingsManager.longBreakMinutes
     val longBreakInterval: StateFlow<Int> = settingsManager.longBreakInterval
     val autoBrightenOnFinish: StateFlow<Boolean> = settingsManager.autoBrightenOnFinish
+    private val statsRepo = TimerEngineHolder.statsRepo
+    val statsUpdateTrigger: StateFlow<Long> = statsRepo.updateTrigger
 
     init {
         engine.events.onEach { event ->
@@ -159,6 +176,28 @@ class MainViewModel : ViewModel() {
         settingsManager.setAutoBrightenOnFinish(enabled)
     }
 
+    fun getDailyStats() = statsRepo.getAllTrackedDays()
+
+    fun getSessionLogs() = statsRepo.getSessionLogs()
+
+    fun getHighlightedLogId() = statsRepo.getHighlightedLogId()
+
+    fun editSessionLog(logId: String, newDurationMs: Long) {
+        val result = statsRepo.editLogDuration(logId, newDurationMs) ?: return
+        val (editDelta, isCurrentRun) = result
+        if (isCurrentRun) {
+            engine.adjustSessionTotals(editDelta.phase, editDelta.deltaMs)
+        }
+    }
+
+    fun deleteSessionLog(logId: String) {
+        val result = statsRepo.deleteLog(logId) ?: return
+        val (editDelta, isCurrentRun) = result
+        if (isCurrentRun) {
+            engine.adjustSessionTotals(editDelta.phase, editDelta.deltaMs)
+        }
+    }
+
     private fun syncEngineDurations() {
         engine.updateDurations(
             focusMinutes = settingsManager.focusMinutes.value,
@@ -211,6 +250,7 @@ class MainActivity : ComponentActivity() {
                 val longBreakMinutes by viewModel.longBreakMinutes.collectAsStateWithLifecycle()
                 val longBreakInterval by viewModel.longBreakInterval.collectAsStateWithLifecycle()
                 val autoBrightenOnFinish by viewModel.autoBrightenOnFinish.collectAsStateWithLifecycle()
+                val statsUpdateTrigger by viewModel.statsUpdateTrigger.collectAsStateWithLifecycle()
 
                 AmbientScreen(
                     state = timerState,
@@ -224,6 +264,12 @@ class MainActivity : ComponentActivity() {
                     longBreakMinutes = longBreakMinutes,
                     longBreakInterval = longBreakInterval,
                     autoBrightenOnFinish = autoBrightenOnFinish,
+                    statsUpdateTrigger = statsUpdateTrigger,
+                    dailyStatsProvider = { viewModel.getDailyStats() },
+                    sessionLogsProvider = { viewModel.getSessionLogs() },
+                    highlightedLogIdProvider = { viewModel.getHighlightedLogId() },
+                    onEditSessionLog = { logId, newDurationMs -> viewModel.editSessionLog(logId, newDurationMs) },
+                    onDeleteSessionLog = { logId -> viewModel.deleteSessionLog(logId) },
                     hasNotificationPermission = hasNotificationPermission,
                     onRequestNotificationPermission = { openNotificationSettingsOrRequestPermission() },
                     onToggleDimming = { viewModel.toggleDimming() },
