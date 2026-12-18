@@ -6,17 +6,22 @@ val configuredSdk = if (localPropsFile.exists()) {
     p.getProperty("sdk.dir")
 } else null
 
-if (configuredSdk == null || !file(configuredSdk).exists()) {
+fun hasRequiredPlatform(sdkPath: String?): Boolean =
+    sdkPath != null && file("$sdkPath/platforms/android-36").exists()
+
+if (!hasRequiredPlatform(configuredSdk)) {
     val candidates = listOfNotNull(
         System.getenv("ANDROID_HOME"),
         System.getenv("ANDROID_SDK_ROOT"),
-        "/opt/android-sdk",
         "${System.getProperty("user.home")}/Android/Sdk",
         "/home/jakob/Android/Sdk",
+        "/opt/android-sdk",
         "/home/pn/android-sdk"
     )
-    val foundSdk = candidates.firstOrNull { file(it).exists() }
-    if (foundSdk != null) {
+    val foundSdk = candidates.firstOrNull { hasRequiredPlatform(it) }
+        ?: configuredSdk?.takeIf { file(it).exists() }
+        ?: candidates.firstOrNull { file(it).exists() }
+    if (foundSdk != null && foundSdk != configuredSdk) {
         val p = java.util.Properties()
         if (localPropsFile.exists()) {
             localPropsFile.inputStream().use { p.load(it) }

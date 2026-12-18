@@ -17,12 +17,15 @@ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND IMPLIED. See the MIT License terms above.
 
 ---
-DEPENDENCY LICENSES (included as binary/linking, not source):
+THIRD-PARTY ASSETS & DEPENDENCY LICENSES:
+- Bundled Font — JetBrainsMono Nerd Font Mono v3.5.1 (app/src/main/res/font/):
+  - JetBrains Mono: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) — SIL Open Font License 1.1 (OFL-1.1)
+  - Nerd Fonts patch: Copyright 2014 Ryan L McIntyre (https://github.com/ryanoasis/nerd-fonts) — MIT License / SIL OFL-1.1
+  - Full SIL OFL-1.1 license text is included in THIRD_PARTY_LICENSES.md.
 - AndroidX (Compose, Core, Lifecycle, Material3): Apache License 2.0
 - Kotlin / Kotlinx Coroutines: Apache License 2.0
-- JetBrains Compose Desktop: Apache License 2.0 (with BSD-style clauses)
-- JUnit: Eclipse Public License 1.0 (EPL-1.0)
+- JetBrains Compose Multiplatform / Desktop: Apache License 2.0
+- JUnit (test-only): Eclipse Public License 1.0 (EPL-1.0)
 
-These dependencies are NOT part of this software's source and remain under
-their own licenses. This software uses them via Gradle dependency resolution.
+These assets and dependencies remain under their own licenses. See THIRD_PARTY_LICENSES.md for the full SIL Open Font License 1.1 text.
 ---
