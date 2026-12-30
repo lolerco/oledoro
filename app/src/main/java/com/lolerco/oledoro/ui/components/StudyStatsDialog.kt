@@ -252,7 +252,7 @@ fun StudyStatsContent(
                 style = TextStyle(
                     fontFamily = JetBrainsMono,
                     fontSize = 8.sp,
-                    color = AmbientDimGray
+                    color = AmbientCoolGray
                 )
             )
         }
@@ -427,7 +427,7 @@ fun StudyStatsContent(
                         text = "Y: time  X: day",
                         fontFamily = JetBrainsMono,
                         fontSize = 9.sp,
-                        color = AmbientDimGray
+                        color = AmbientCoolGray
                     )
                 }
 
@@ -463,19 +463,19 @@ fun StudyStatsContent(
                                 text = formatMinutesOrHours(targetMaxMs.toLong()),
                                 fontFamily = JetBrainsMono,
                                 fontSize = 8.sp,
-                                color = AmbientDimGray
+                                color = AmbientCoolGray
                             )
                             Text(
                                 text = formatMinutesOrHours((targetMaxMs / 2).toLong()),
                                 fontFamily = JetBrainsMono,
                                 fontSize = 8.sp,
-                                color = AmbientDimGray
+                                color = AmbientCoolGray
                             )
                             Text(
                                 text = "0m",
                                 fontFamily = JetBrainsMono,
                                 fontSize = 8.sp,
-                                color = AmbientDimGray
+                                color = AmbientCoolGray
                             )
                         }
 
@@ -695,7 +695,7 @@ fun StudyStatsContent(
                     fontFamily = JetBrainsMono,
                     fontWeight = FontWeight.Medium,
                     fontSize = 10.sp,
-                    color = AmbientDimGray,
+                    color = AmbientCoolGray,
                     letterSpacing = 1.sp
                 )
 

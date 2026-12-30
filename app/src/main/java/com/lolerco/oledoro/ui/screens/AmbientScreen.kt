@@ -173,7 +173,7 @@ fun AmbientScreen(
                         Icon(
                             imageVector = Icons.Outlined.Lightbulb,
                             contentDescription = "Dim Screen (Unlit)",
-                            tint = AmbientDimGray,
+                            tint = AmbientCoolGray,
                             modifier = Modifier.size(28.dp)
                         )
                     }

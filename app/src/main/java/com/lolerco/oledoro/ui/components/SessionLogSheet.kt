@@ -180,7 +180,7 @@ fun SessionLogSheet(
                         text = "no sessions logged yet.\nstart, pause, or skip a session to log it.",
                         fontFamily = JetBrainsMono,
                         fontSize = 11.sp,
-                        color = AmbientDimGray,
+                        color = AmbientCoolGray,
                         textAlign = TextAlign.Center,
                         lineHeight = 18.sp
                     )
@@ -290,7 +290,7 @@ private fun SessionLogItemCard(
                 fontFamily = JetBrainsMono,
                 fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Normal,
                 fontSize = 10.sp,
-                color = if (isHighlighted) phaseColor else AmbientDimGray
+                color = if (isHighlighted) phaseColor else AmbientCoolGray
             )
         }
 
@@ -320,7 +320,7 @@ private fun SessionLogItemCard(
                 Icon(
                     imageVector = Icons.Default.Edit,
                     contentDescription = "Edit duration",
-                    tint = if (isHighlighted) phaseColor else AmbientDimGray,
+                    tint = if (isHighlighted) phaseColor else AmbientCoolGray,
                     modifier = Modifier.size(14.dp)
                 )
             }

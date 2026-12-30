@@ -252,7 +252,7 @@ fun SettingsDialog(
                             text = "dim when session starts, light up when finished",
                             fontFamily = JetBrainsMono,
                             fontSize = 10.sp,
-                            color = AmbientDimGray
+                            color = AmbientCoolGray
                         )
                     }
                     Switch(
